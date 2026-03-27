@@ -17,7 +17,7 @@ func CreateUser(username, email, password string) error {
 	if err != nil {
 		return err
 	}
-	id := uuid.New().String()
+	id := uuid.NewString()
 	_, err = db.Exec("INSERT INTO users (id, username, email, password) VALUES (?, ?, ?, ?)", id, username, email, string(hash))
 	if err != nil {
 		return err

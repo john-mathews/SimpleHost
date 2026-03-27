@@ -91,7 +91,7 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerID := GetUserIDFromRequest(r)
 	folder := models.Folder{
-		ID:        uuid.New().String(),
+		ID:        uuid.NewString(),
 		Name:      name,
 		ParentID:  NullString{String: parentID, Valid: parentID != ""},
 		OwnerID:   ownerID,

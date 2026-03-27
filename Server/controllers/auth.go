@@ -2,7 +2,7 @@ package controllers
 
 import (
 	"context"
-	"html/template"
+	"log"
 	"net/http"
 	"os"
 	"time"
@@ -12,14 +12,16 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-var jwtKey = []byte(getJWTSecret())
+var jwtKey []byte
+var secureCookie bool
 
-func getJWTSecret() string {
+func init() {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
-		return "dev_secret_key_change_me" // fallback for dev
+		log.Fatal("JWT_SECRET environment variable must be set")
 	}
-	return secret
+	jwtKey = []byte(secret)
+	secureCookie = os.Getenv("INSECURE_COOKIES") != "true"
 }
 
 func GenerateJWT(userId, username string) (string, error) {
@@ -69,6 +71,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.Respo
 			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
+			Secure:   secureCookie,
 			SameSite: http.SameSiteLaxMode,
 		}
 		http.SetCookie(w, cookie)
@@ -99,7 +102,7 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request, render func(http.Re
 		render(w, r, "register.html", map[string]any{"Error": "Username or email already exists."})
 		return
 	}
-	render(w, r, "login.html", map[string]any{"Error": template.HTML(`<span class='success'>Account created! Please log in.</span>`)})
+	render(w, r, "login.html", map[string]any{"Message": "Account created! Please log in."})
 }
 
 func validatePassword(pw string) bool {
@@ -145,7 +148,7 @@ func LogoutHandler(w http.ResponseWriter, r *http.Request, render func(http.Resp
 		SameSite: http.SameSiteLaxMode,
 	}
 	http.SetCookie(w, cookie)
-	render(w, r, "login.html", map[string]any{"Error": template.HTML(`<span class='success'>Logged out.</span>`)})
+	render(w, r, "login.html", map[string]any{"Message": "Logged out."})
 }
 
 // AuthMiddleware wraps a handler and ensures the user is authenticated

@@ -4,11 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"html/template"
+	"log"
 	"net/http"
 	"simplehost-server/models"
 	"strings"
 
-	"simplehost-server/shared" // Import shared for TemplatesFS
+	"simplehost-server/shared"
 
 	"github.com/google/uuid"
 )
@@ -30,8 +31,9 @@ func FolderChildrenAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	folders, files, err := models.GetFolderChildren(folderID, userID)
 	if err != nil {
+		log.Printf("Error getting folder children: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load folder contents"})
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]any{
@@ -110,8 +112,9 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	err := models.InsertFolder(folder)
 	if err != nil {
+		log.Printf("Error creating folder: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to create folder"})
 		return
 	}
 	folder.CanDelete = true // If you created it you are the owner so you can delete it

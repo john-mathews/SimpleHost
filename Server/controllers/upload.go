@@ -31,7 +31,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Ensure upload directory exists
-	if err := os.MkdirAll(uploadDir, os.ModePerm); err != nil {
+	if err := os.MkdirAll(uploadDir, 0750); err != nil {
 		http.Error(w, "Could not create upload directory", http.StatusInternalServerError)
 		return
 	}
@@ -75,7 +75,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		// Handle chunked upload
 		defer chunkFile.Close()
 		tmpDir := filepath.Join(uploadDir, ".chunks", uploadId)
-		if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
+		if err := os.MkdirAll(tmpDir, 0750); err != nil {
 			http.Error(w, "Could not create chunk dir", http.StatusInternalServerError)
 			return
 		}

@@ -2,7 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"simplehost-server/models"
 )
@@ -15,7 +15,7 @@ func BreadcrumbsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	path, err := models.GetFolderPath(folderID)
 	if err != nil {
-		log.Printf("Error getting folder path: %v", err)
+		slog.Error("failed to get folder path", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load breadcrumbs"})
 		return

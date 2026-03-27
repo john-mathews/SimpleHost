@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"html/template"
-	"log"
+	"log/slog"
 	"net/http"
 	"simplehost-server/models"
 	"strings"
@@ -31,7 +31,7 @@ func FolderChildrenAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	folders, files, err := models.GetFolderChildren(folderID, userID)
 	if err != nil {
-		log.Printf("Error getting folder children: %v", err)
+		slog.Error("failed to get folder children", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to load folder contents"})
 		return
@@ -112,7 +112,7 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	err := models.InsertFolder(folder)
 	if err != nil {
-		log.Printf("Error creating folder: %v", err)
+		slog.Error("failed to create folder", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to create folder"})
 		return

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,11 +18,6 @@ import (
 )
 
 const uploadDir = "simplehostdata"
-
-func atoi(s string) int {
-	n, _ := strconv.Atoi(s)
-	return n
-}
 
 // UploadHandler handles file uploads (chunked and non-chunked)
 func UploadHandler(w http.ResponseWriter, r *http.Request) {
@@ -52,13 +48,24 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 	overwrite := r.FormValue("overwrite") == "true"
 
 	if chunkErr == nil && fileName != "" && uploadId != "" && chunkIdx != "" && totalChunks != "" {
+		chunkIndex, err := strconv.Atoi(chunkIdx)
+		if err != nil {
+			http.Error(w, "Invalid chunk_index", http.StatusBadRequest)
+			return
+		}
+		totalChunkCount, err := strconv.Atoi(totalChunks)
+		if err != nil || totalChunkCount <= 0 {
+			http.Error(w, "Invalid total_chunks", http.StatusBadRequest)
+			return
+		}
+
 		// Generate file ID for this upload (use uploadId for all chunks, but only save on last chunk)
 		fileID := uploadId
 		file, err := models.GetFileByFolderAndName(folderId, fileName)
 
 		// Check for existing file on first chunk
 		if err == nil && file != nil {
-			if chunkIdx == "0" {
+			if chunkIndex == 0 {
 				// File already exists, return conflict if not overwriting
 				if _, err := os.Stat(file.StoragePath); err == nil && !overwrite {
 					w.WriteHeader(http.StatusConflict)
@@ -92,14 +99,14 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Close()
 		// If last chunk, assemble
-		if chunkIdx == fmt.Sprintf("%d", atoi(totalChunks)-1) {
+		if chunkIndex == totalChunkCount-1 {
 			finalPath := filepath.Join(uploadDir, fileID)
 			finalOut, err := os.Create(finalPath)
 			if err != nil {
 				http.Error(w, "Could not create final file", http.StatusInternalServerError)
 				return
 			}
-			for i := 0; i < atoi(totalChunks); i++ {
+			for i := 0; i < totalChunkCount; i++ {
 				chunkPath := filepath.Join(tmpDir, fmt.Sprintf("%d", i))
 				in, err := os.Open(chunkPath)
 				if err != nil {
@@ -217,7 +224,11 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 						OwnerID:   ownerID,
 						IsPrivate: false,
 					}
-					_ = models.InsertFolder(folder)
+					if err := models.InsertFolder(folder); err != nil {
+					slog.Error("failed to insert folder", "folder", folder.Name, "error", err)
+					http.Error(w, "Error creating folder", http.StatusInternalServerError)
+					return
+				}
 					createdFolders[pathSoFar] = folder.ID
 					parentID = folder.ID
 				} else {
@@ -254,7 +265,11 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 			UploadedDate: time.Now(),
 			IsPrivate:    false,
 		}
-		_ = models.InsertFile(fileRecord)
+		if err := models.InsertFile(fileRecord); err != nil {
+			slog.Error("failed to insert file record", "file", fileHeader.Filename, "error", err)
+			http.Error(w, "Error saving file record", http.StatusInternalServerError)
+			return
+		}
 
 		fmt.Fprintf(w, "Uploaded: %s\n", fileHeader.Filename)
 	}

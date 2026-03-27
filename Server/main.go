@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -63,6 +64,7 @@ func mergeData(data any, extra map[string]any) map[string]any {
 func render(w http.ResponseWriter, _ *http.Request, name string, data any) {
 	tmpl, err := template.New("").ParseFS(shared.TemplatesFS, templateFolderPath+"/"+name, templateFolderPath+"/base.html")
 	if err != nil {
+		slog.Error("failed to parse template", "template", name, "error", err)
 		http.Error(w, "Error parsing template", http.StatusInternalServerError)
 		return
 	}
@@ -70,9 +72,22 @@ func render(w http.ResponseWriter, _ *http.Request, name string, data any) {
 	merged := mergeData(data, map[string]any{"UploaderJSVersion": version})
 	err = tmpl.ExecuteTemplate(w, "base", merged)
 	if err != nil {
+		slog.Error("failed to execute template", "template", name, "error", err)
 		http.Error(w, "Error executing template", http.StatusInternalServerError)
 		return
 	}
+}
+
+func requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		slog.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"duration", time.Since(start),
+		)
+	})
 }
 
 func main() {
@@ -170,6 +185,6 @@ func main() {
 	router.HandleFunc("/api/file/", controllers.AuthMiddleware(controllers.DeleteFileHandler))
 	router.HandleFunc("/api/folder/delete", controllers.AuthMiddleware(controllers.DeleteFolderHandler))
 
-	log.Println("Server running on :8080")
-	http.ListenAndServe(":8080", router)
+	slog.Info("Server running", "addr", ":8080")
+	http.ListenAndServe(":8080", requestLogger(router))
 }

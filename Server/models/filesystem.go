@@ -2,9 +2,12 @@ package models
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"time"
 )
+
+var ErrForbidden = errors.New("forbidden: user does not own this resource")
 
 var db *sql.DB
 
@@ -152,6 +155,9 @@ func GetFolderChildren(folderID, userID string) ([]Folder, []File, error) {
 		f.CanDelete = (f.OwnerID == userID) // User can delete if they own the folder
 		folders = append(folders, f)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
 
 	// Get files in folder
 	fileRows, err := db.Query("SELECT id, name, folder_id, storage_path, owner_id, uploaded_date, is_private FROM files WHERE folder_id = ?", folderID)
@@ -171,6 +177,9 @@ func GetFolderChildren(folderID, userID string) ([]Folder, []File, error) {
 		}
 		file.CanDelete = (file.OwnerID == userID) // User can delete if they own the file
 		files = append(files, file)
+	}
+	if err := fileRows.Err(); err != nil {
+		return nil, nil, err
 	}
 
 	return folders, files, nil
@@ -214,7 +223,7 @@ func DeleteFileByID(fileID string, userID string) error {
 		return nil // Already gone
 	}
 	if userID != file.OwnerID {
-		return sql.ErrNoRows // Unauthorized access
+		return ErrForbidden
 	}
 
 	// Remove file from disk
@@ -238,7 +247,7 @@ func DeleteFolderByID(folderID string, userID string) error {
 		return nil // Already gone
 	}
 	if userID != folder.OwnerID {
-		return sql.ErrNoRows // Unauthorized access
+		return ErrForbidden
 	}
 	_, err = db.Exec(`DELETE FROM folders WHERE id = ?`, folderID)
 	return err

@@ -22,7 +22,7 @@ func FolderChildrenAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if folderID == "" {
 		folderID = "root"
 	}
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	userID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {
@@ -48,7 +48,7 @@ func FolderListPartialHandler(w http.ResponseWriter, r *http.Request) {
 	if folderID == "" {
 		folderID = "root"
 	}
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	userID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {
@@ -82,10 +82,6 @@ func FolderListPartialHandler(w http.ResponseWriter, r *http.Request) {
 
 // CreateFolderAPIHandler creates a new folder as a child of the given parent folder
 func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
 	parentID := r.FormValue("parent_id")
 	if parentID == "" {
 		parentID = "root"
@@ -96,7 +92,7 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "Folder name required"})
 		return
 	}
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	ownerID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {

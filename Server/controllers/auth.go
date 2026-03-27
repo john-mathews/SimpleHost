@@ -2,26 +2,21 @@ package controllers
 
 import (
 	"context"
-	"log"
 	"net/http"
-	"os"
 	"time"
 
+	"simplehost-server/config"
 	"simplehost-server/models"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-var jwtKey []byte
-var secureCookie bool
+type contextKey string
 
-func init() {
-	secret := os.Getenv("JWT_SECRET")
-	if secret == "" {
-		log.Fatal("JWT_SECRET environment variable must be set")
-	}
-	jwtKey = []byte(secret)
-	secureCookie = os.Getenv("INSECURE_COOKIES") != "true"
+const claimsKey contextKey = "claims"
+
+func jwtKeyBytes() []byte {
+	return []byte(config.Get().JWTSecret)
 }
 
 func GenerateJWT(userId, username string) (string, error) {
@@ -31,12 +26,12 @@ func GenerateJWT(userId, username string) (string, error) {
 		"exp":      time.Now().Add(24 * time.Hour).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(jwtKey)
+	return token.SignedString(jwtKeyBytes())
 }
 
 func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		return jwtKey, nil
+		return jwtKeyBytes(), nil
 	})
 	if err != nil || !token.Valid {
 		return nil, err
@@ -49,10 +44,6 @@ func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 }
 
 func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 	if models.VerifyUser(username, password) {
@@ -71,7 +62,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.Respo
 			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
-			Secure:   secureCookie,
+			Secure:   config.Get().SecureCookies,
 			SameSite: http.SameSiteLaxMode,
 		}
 		http.SetCookie(w, cookie)
@@ -82,10 +73,6 @@ func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.Respo
 }
 
 func RegisterHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
 	email := r.FormValue("email")
 	username := r.FormValue("username")
 	password := r.FormValue("password")
@@ -159,7 +146,7 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		ctx := context.WithValue(r.Context(), "claims", uc)
+		ctx := context.WithValue(r.Context(), claimsKey, uc)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -177,7 +164,7 @@ func getUserClaims(r *http.Request) (map[string]any, error) {
 }
 
 func GetUserIDFromRequest(r *http.Request) string {
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	userID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {

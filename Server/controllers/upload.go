@@ -14,20 +14,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"simplehost-server/config"
 	"simplehost-server/models"
 )
 
-const uploadDir = "simplehostdata"
-
 // UploadHandler handles file uploads (chunked and non-chunked)
 func UploadHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	// Ensure upload directory exists
-	if err := os.MkdirAll(uploadDir, 0750); err != nil {
+	if err := os.MkdirAll(config.Get().UploadDir, 0750); err != nil {
 		http.Error(w, "Could not create upload directory", http.StatusInternalServerError)
 		return
 	}
@@ -81,7 +75,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Handle chunked upload
 		defer chunkFile.Close()
-		tmpDir := filepath.Join(uploadDir, ".chunks", uploadId)
+		tmpDir := filepath.Join(config.Get().UploadDir, ".chunks", uploadId)
 		if err := os.MkdirAll(tmpDir, 0750); err != nil {
 			http.Error(w, "Could not create chunk dir", http.StatusInternalServerError)
 			return
@@ -100,7 +94,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		out.Close()
 		// If last chunk, assemble
 		if chunkIndex == totalChunkCount-1 {
-			finalPath := filepath.Join(uploadDir, fileID)
+			finalPath := filepath.Join(config.Get().UploadDir, fileID)
 			finalOut, err := os.Create(finalPath)
 			if err != nil {
 				http.Error(w, "Could not create final file", http.StatusInternalServerError)
@@ -125,7 +119,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 			finalOut.Close()
 			os.RemoveAll(tmpDir)
 			// Insert file record
-			claims, _ := r.Context().Value("claims").(map[string]any)
+			claims, _ := r.Context().Value(claimsKey).(map[string]any)
 			ownerID := ""
 			if claims != nil {
 				if userId, ok := claims["userId"].(string); ok {
@@ -194,7 +188,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		dir, _ := filepath.Split(relativePath)
 		dir = strings.TrimSuffix(dir, string(os.PathSeparator))
 
-		claims, _ := r.Context().Value("claims").(map[string]any)
+		claims, _ := r.Context().Value(claimsKey).(map[string]any)
 		ownerID := ""
 		if claims != nil {
 			if userId, ok := claims["userId"].(string); ok {
@@ -238,7 +232,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		fileID := uuid.NewString()
-		dstPath := filepath.Join(uploadDir, fileID)
+		dstPath := filepath.Join(config.Get().UploadDir, fileID)
 		if _, err := os.Stat(dstPath); err == nil && !overwrite {
 			w.WriteHeader(http.StatusConflict)
 			w.Write([]byte("EXISTS"))

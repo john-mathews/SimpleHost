@@ -203,7 +203,7 @@ func GetFileByFolderAndName(folderID, fileName string) (*File, error) {
 	var uploaded time.Time
 	err := db.QueryRow(`SELECT id, name, folder_id, storage_path, owner_id, uploaded_date, is_private FROM files WHERE folder_id = ? AND name = ?`, folderID, fileName).
 		Scan(&file.ID, &file.Name, &file.FolderID, &file.StoragePath, &file.OwnerID, &uploaded, &file.IsPrivate)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -296,7 +296,7 @@ func GetFolderByID(folderID string) (*Folder, error) {
 	var parentID sql.NullString
 	err := db.QueryRow(`SELECT id, name, parent_id, owner_id, is_private FROM folders WHERE id = ?`, folderID).
 		Scan(&folder.ID, &folder.Name, &parentID, &folder.OwnerID, &folder.IsPrivate)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

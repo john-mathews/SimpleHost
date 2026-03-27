@@ -16,7 +16,7 @@ func DownloadHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Missing fileId", http.StatusBadRequest)
 		return
 	}
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	userID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {
@@ -51,7 +51,7 @@ func PreviewHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Missing fileId", http.StatusBadRequest)
 		return
 	}
-	claims, _ := r.Context().Value("claims").(map[string]any)
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
 	userID := ""
 	if claims != nil {
 		if id, ok := claims["userId"].(string); ok {

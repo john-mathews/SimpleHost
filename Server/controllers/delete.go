@@ -3,14 +3,13 @@ package controllers
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"simplehost-server/models"
 )
 
 // File delete endpoint: DELETE /api/file/{id}
 func DeleteFileHandler(w http.ResponseWriter, r *http.Request) {
-	fileID := strings.TrimPrefix(r.URL.Path, "/api/file/")
+	fileID := r.PathValue("id")
 	userID := GetUserIDFromRequest(r)
 	file, err := models.GetFileByID(fileID)
 	if err != nil || file == nil {

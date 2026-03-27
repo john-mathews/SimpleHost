@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"simplehost-server/config"
 	"simplehost-server/controllers"
 	"simplehost-server/models"
 	"simplehost-server/shared"
@@ -19,8 +20,7 @@ import (
 
 const templateFolderPath = "templates"
 
-func initDB() *sql.DB {
-	dbDir := "./Database"
+func initDB(dbDir string) *sql.DB {
 	if err := os.MkdirAll(dbDir, 0755); err != nil {
 		log.Fatalf("Failed to create database directory: %v", err)
 	}
@@ -91,7 +91,9 @@ func requestLogger(next http.Handler) http.Handler {
 }
 
 func main() {
-	db := initDB()
+	cfg := config.Load()
+
+	db := initDB(cfg.DatabaseDir)
 	defer db.Close()
 	models.SetUserDB(db)
 	models.SetFSDB(db)
@@ -107,84 +109,59 @@ func main() {
 
 	router := http.NewServeMux()
 
-	router.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			render(w, r, "login.html", nil)
-			return
-		}
-		// After successful login, redirect to /simplehost
-		controllers.LoginHandler(w, r, func(w http.ResponseWriter, r *http.Request, name string, data any) {
-			// If login is successful, LoginHandler should set the cookie and redirect
-			// If not, render login.html with error
-			if err, ok := data.(error); ok && err != nil {
-				render(w, r, "login.html", map[string]any{"Error": err.Error()})
-			} else {
-				http.Redirect(w, r, "/simplehost", http.StatusSeeOther)
-			}
-		})
+	// Public routes
+	router.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, "login.html", nil)
 	})
-
-	router.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			render(w, r, "register.html", nil)
-			return
-		}
+	router.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
+		controllers.LoginHandler(w, r, render)
+	})
+	router.HandleFunc("GET /register", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, "register.html", nil)
+	})
+	router.HandleFunc("POST /register", func(w http.ResponseWriter, r *http.Request) {
 		controllers.RegisterHandler(w, r, render)
 	})
+	router.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
+		controllers.LogoutHandler(w, r, render)
+	})
+	router.HandleFunc("GET /favicon.ico", http.NotFound)
+	router.HandleFunc("GET /404", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		render(w, r, "404.html", nil)
+	})
 
-	router.HandleFunc("/success", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
-		controllers.SuccessPageHandler(w, r, render)
-	}))
+	// Static files
+	staticFiles, _ := fs.Sub(shared.StaticFS, "templates")
+	router.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 
-	router.HandleFunc("/simplehost", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	// Protected routes
+	router.HandleFunc("GET /simplehost", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, "simplehost.html", nil)
 	}))
-
-	router.HandleFunc("/success-message", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+	router.HandleFunc("GET /success", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		controllers.SuccessPageHandler(w, r, render)
+	}))
+	router.HandleFunc("GET /success-message", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		controllers.SuccessMessageHandler(w, r, render)
 	}))
 
-	router.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) {
-		controllers.LogoutHandler(w, r, render)
-	})
+	// Protected API routes
+	router.HandleFunc("POST /api/upload", controllers.AuthMiddleware(controllers.UploadHandler))
+	router.HandleFunc("GET /api/files-list", controllers.AuthMiddleware(controllers.FolderListPartialHandler))
+	router.HandleFunc("POST /api/create-folder", controllers.AuthMiddleware(controllers.CreateFolderAPIHandler))
+	router.HandleFunc("GET /api/download", controllers.AuthMiddleware(controllers.DownloadHandler))
+	router.HandleFunc("GET /api/breadcrumbs", controllers.AuthMiddleware(controllers.BreadcrumbsHandler))
+	router.HandleFunc("DELETE /api/file/{id}", controllers.AuthMiddleware(controllers.DeleteFileHandler))
+	router.HandleFunc("POST /api/folder/delete", controllers.AuthMiddleware(controllers.DeleteFolderHandler))
 
-	router.HandleFunc("/favicon.ico", http.NotFound)
-
-	router.HandleFunc("/404", func(w http.ResponseWriter, r *http.Request) {
+	// Catch-all for unknown routes
+	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		render(w, r, "404.html", nil)
 	})
 
-	// Serve static files (uploader.js) from embedded FS
-	staticFiles, _ := fs.Sub(shared.StaticFS, "templates")
-	router.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
-
-	router.HandleFunc("/api/upload", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
-		controllers.UploadHandler(w, r)
-	}))
-
-	// router.HandleFunc("/api/folder", controllers.AuthMiddleware(controllers.FolderChildrenAPIHandler))
-
-	router.HandleFunc("/api/files-list", controllers.AuthMiddleware(controllers.FolderListPartialHandler))
-
-	router.HandleFunc("/api/create-folder", controllers.AuthMiddleware(controllers.CreateFolderAPIHandler))
-
-	// Download endpoint
-	router.HandleFunc("/api/download", controllers.AuthMiddleware(controllers.DownloadHandler))
-
-	// Breadcrumbs endpoint
-	router.HandleFunc("/api/breadcrumbs", controllers.AuthMiddleware(controllers.BreadcrumbsHandler))
-
-	// Catch-all handler for root and unknown routes
-	// Keep this at the end to catch all unmatched routes
-	router.HandleFunc("/", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		render(w, r, "404.html", nil)
-	}))
-
-	router.HandleFunc("/api/file/", controllers.AuthMiddleware(controllers.DeleteFileHandler))
-	router.HandleFunc("/api/folder/delete", controllers.AuthMiddleware(controllers.DeleteFolderHandler))
-
-	slog.Info("Server running", "addr", ":8080")
-	http.ListenAndServe(":8080", requestLogger(router))
+	addr := ":" + cfg.Port
+	slog.Info("Server running", "addr", addr)
+	http.ListenAndServe(addr, requestLogger(router))
 }

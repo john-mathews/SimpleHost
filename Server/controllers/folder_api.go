@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"html/template"
+	"log"
 	"log/slog"
 	"net/http"
 	"simplehost-server/models"
@@ -16,19 +17,30 @@ import (
 
 type NullString = sql.NullString
 
+var (
+	filesListTmpl  *template.Template
+	folderItemTmpl *template.Template
+)
+
+func init() {
+	var err error
+	filesListTmpl, err = template.ParseFS(shared.TemplatesFS, "templates/files_list_partial.html", "templates/folder_item_partial.html")
+	if err != nil {
+		log.Fatalf("Failed to parse files_list_partial template: %v", err)
+	}
+	folderItemTmpl, err = template.ParseFS(shared.TemplatesFS, "templates/folder_item_partial.html")
+	if err != nil {
+		log.Fatalf("Failed to parse folder_item_partial template: %v", err)
+	}
+}
+
 // FolderChildrenAPIHandler returns all child folders and files for a given folder id (or root if not provided)
 func FolderChildrenAPIHandler(w http.ResponseWriter, r *http.Request) {
 	folderID := r.URL.Query().Get("folder")
 	if folderID == "" {
 		folderID = "root"
 	}
-	claims, _ := r.Context().Value(claimsKey).(map[string]any)
-	userID := ""
-	if claims != nil {
-		if id, ok := claims["userId"].(string); ok {
-			userID = id
-		}
-	}
+	userID := GetUserIDFromRequest(r)
 	folders, files, err := models.GetFolderChildren(folderID, userID)
 	if err != nil {
 		slog.Error("failed to get folder children", "error", err)
@@ -48,23 +60,11 @@ func FolderListPartialHandler(w http.ResponseWriter, r *http.Request) {
 	if folderID == "" {
 		folderID = "root"
 	}
-	claims, _ := r.Context().Value(claimsKey).(map[string]any)
-	userID := ""
-	if claims != nil {
-		if id, ok := claims["userId"].(string); ok {
-			userID = id
-		}
-	}
+	userID := GetUserIDFromRequest(r)
 	folders, files, err := models.GetFolderChildren(folderID, userID)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		w.Write([]byte("<div class='error'>Error loading files</div>"))
-		return
-	}
-	tmpl, err := template.ParseFS(shared.TemplatesFS, "templates/files_list_partial.html", "templates/folder_item_partial.html")
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("<div class='error'>Template error</div>"))
 		return
 	}
 	data := map[string]any{
@@ -72,11 +72,8 @@ func FolderListPartialHandler(w http.ResponseWriter, r *http.Request) {
 		"Files":           files,
 		"CurrentFolderID": folderID,
 	}
-	err = tmpl.Execute(w, data)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("<div class='error'>Template error</div>"))
-		return
+	if err = filesListTmpl.Execute(w, data); err != nil {
+		slog.Error("failed to execute files list template", "error", err)
 	}
 }
 
@@ -92,13 +89,7 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "Folder name required"})
 		return
 	}
-	claims, _ := r.Context().Value(claimsKey).(map[string]any)
-	ownerID := ""
-	if claims != nil {
-		if id, ok := claims["userId"].(string); ok {
-			ownerID = id
-		}
-	}
+	ownerID := GetUserIDFromRequest(r)
 	folder := models.Folder{
 		ID:        uuid.New().String(),
 		Name:      name,
@@ -115,11 +106,7 @@ func CreateFolderAPIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	folder.CanDelete = true // If you created it you are the owner so you can delete it
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	tmpl, err := template.ParseFS(shared.TemplatesFS, "templates/folder_item_partial.html")
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("<div class='error'>Template error</div>"))
-		return
+	if err = folderItemTmpl.Execute(w, folder); err != nil {
+		slog.Error("failed to execute folder item template", "error", err)
 	}
-	tmpl.Execute(w, folder)
 }

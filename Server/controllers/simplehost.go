@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-func SuccessMessageHandler(w http.ResponseWriter, r *http.Request, _ func(http.ResponseWriter, *http.Request, string, any)) {
+func SuccessMessageHandler(w http.ResponseWriter, r *http.Request) {
 	messages := []string{
 		"Success! Everything went perfectly!",
 		"Great job! Your request was successful!",

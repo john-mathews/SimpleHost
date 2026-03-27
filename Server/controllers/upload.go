@@ -119,13 +119,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 			finalOut.Close()
 			os.RemoveAll(tmpDir)
 			// Insert file record
-			claims, _ := r.Context().Value(claimsKey).(map[string]any)
-			ownerID := ""
-			if claims != nil {
-				if userId, ok := claims["userId"].(string); ok {
-					ownerID = userId
-				}
-			}
+			ownerID := GetUserIDFromRequest(r)
 			if ownerID == "" {
 				http.Error(w, "Unauthorized: No valid user found", http.StatusUnauthorized)
 				return
@@ -172,13 +166,18 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		createdFolders[""] = "root"
 	}
 
+	ownerID := GetUserIDFromRequest(r)
+	if ownerID == "" {
+		http.Error(w, "Unauthorized: No valid user found", http.StatusUnauthorized)
+		return
+	}
+
 	for i, fileHeader := range files {
 		src, err := fileHeader.Open()
 		if err != nil {
 			http.Error(w, "Error opening file", http.StatusInternalServerError)
 			return
 		}
-		defer src.Close()
 
 		relativePaths := r.MultipartForm.Value["relative_path"]
 		relativePath := fileHeader.Filename
@@ -187,18 +186,6 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		dir, _ := filepath.Split(relativePath)
 		dir = strings.TrimSuffix(dir, string(os.PathSeparator))
-
-		claims, _ := r.Context().Value(claimsKey).(map[string]any)
-		ownerID := ""
-		if claims != nil {
-			if userId, ok := claims["userId"].(string); ok {
-				ownerID = userId
-			}
-		}
-		if ownerID == "" {
-			http.Error(w, "Unauthorized: No valid user found", http.StatusUnauthorized)
-			return
-		}
 
 		// Walk the directory structure and create folders as needed
 		parentID := createdFolders[""]
@@ -212,17 +199,18 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 				pathSoFar = filepath.Join(pathSoFar, part)
 				if _, exists := createdFolders[pathSoFar]; !exists {
 					folder := models.Folder{
-						ID:        part + "-" + fmt.Sprint(time.Now().UnixNano()),
+						ID:        uuid.NewString(),
 						Name:      part,
 						ParentID:  sql.NullString{String: parentID, Valid: parentID != ""},
 						OwnerID:   ownerID,
 						IsPrivate: false,
 					}
 					if err := models.InsertFolder(folder); err != nil {
-					slog.Error("failed to insert folder", "folder", folder.Name, "error", err)
-					http.Error(w, "Error creating folder", http.StatusInternalServerError)
-					return
-				}
+						slog.Error("failed to insert folder", "folder", folder.Name, "error", err)
+						src.Close()
+						http.Error(w, "Error creating folder", http.StatusInternalServerError)
+						return
+					}
 					createdFolders[pathSoFar] = folder.ID
 					parentID = folder.ID
 				} else {
@@ -234,18 +222,22 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		fileID := uuid.NewString()
 		dstPath := filepath.Join(config.Get().UploadDir, fileID)
 		if _, err := os.Stat(dstPath); err == nil && !overwrite {
+			src.Close()
 			w.WriteHeader(http.StatusConflict)
 			w.Write([]byte("EXISTS"))
 			return
 		}
 		dst, err := os.Create(dstPath)
 		if err != nil {
+			src.Close()
 			http.Error(w, "Error saving file", http.StatusInternalServerError)
 			return
 		}
-		defer dst.Close()
 
-		if _, err := io.Copy(dst, src); err != nil {
+		_, copyErr := io.Copy(dst, src)
+		src.Close()
+		dst.Close()
+		if copyErr != nil {
 			http.Error(w, "Error writing file", http.StatusInternalServerError)
 			return
 		}

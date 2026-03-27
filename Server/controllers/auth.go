@@ -43,7 +43,7 @@ func ValidateJWT(tokenString string) (jwt.MapClaims, error) {
 	return claims, nil
 }
 
-func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
+func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 	if models.VerifyUser(username, password) {
@@ -72,7 +72,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request, render func(http.Respo
 	}
 }
 
-func RegisterHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
+func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	email := r.FormValue("email")
 	username := r.FormValue("username")
 	password := r.FormValue("password")
@@ -115,7 +115,7 @@ func validatePassword(pw string) bool {
 	return hasUpper && hasLower && hasNumber && hasSpecial
 }
 
-func SuccessPageHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
+func SuccessPageHandler(w http.ResponseWriter, r *http.Request) {
 	claims, err := getUserClaims(r)
 	if err != nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -125,7 +125,7 @@ func SuccessPageHandler(w http.ResponseWriter, r *http.Request, render func(http
 	render(w, r, "success.html", data)
 }
 
-func LogoutHandler(w http.ResponseWriter, r *http.Request, render func(http.ResponseWriter, *http.Request, string, any)) {
+func LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	cookie := &http.Cookie{
 		Name:     "jwt",
 		Value:    "",

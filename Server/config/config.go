@@ -22,10 +22,10 @@ func Load() Config {
 
 	cfg = Config{
 		JWTSecret:     requiredEnv("JWT_SECRET"),
-		Port:          envOrDefault("PORT", "8080"),
-		DatabaseDir:   envOrDefault("DATABASE_DIR", "./Database"),
-		UploadDir:     envOrDefault("UPLOAD_DIR", "simplehostdata"),
-		SecureCookies: envOrDefault("SECURE_COOKIES", "true") == "true",
+		Port:          requiredEnv("PORT"),
+		DatabaseDir:   requiredEnv("DATABASE_DIR"),
+		UploadDir:     requiredEnv("UPLOAD_DIR"),
+		SecureCookies: requiredEnv("SECURE_COOKIES") == "true",
 	}
 
 	return cfg
@@ -38,16 +38,9 @@ func Get() Config {
 func requiredEnv(key string) string {
 	val := os.Getenv(key)
 	if val == "" {
-		log.Fatalf("Required environment variable %s is not set", key)
+		log.Fatalf("Required environment variable %s is not set. Check your .env file.", key)
 	}
 	return val
-}
-
-func envOrDefault(key, fallback string) string {
-	if val := os.Getenv(key); val != "" {
-		return val
-	}
-	return fallback
 }
 
 func loadEnvFile(path string) {

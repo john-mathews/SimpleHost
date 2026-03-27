@@ -9,12 +9,6 @@ import (
 
 var ErrForbidden = errors.New("forbidden: user does not own this resource")
 
-var db *sql.DB
-
-func SetFSDB(database *sql.DB) {
-	db = database
-}
-
 type Folder struct {
 	ID        string
 	Name      string

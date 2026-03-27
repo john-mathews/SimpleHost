@@ -20,6 +20,29 @@ import (
 
 const templateFolderPath = "templates"
 
+var templates map[string]*template.Template
+
+func initTemplates() {
+	templates = make(map[string]*template.Template)
+	pages := []string{
+		"login.html",
+		"register.html",
+		"simplehost.html",
+		"success.html",
+		"404.html",
+	}
+	for _, page := range pages {
+		tmpl, err := template.New("").ParseFS(shared.TemplatesFS,
+			templateFolderPath+"/"+page,
+			templateFolderPath+"/base.html",
+		)
+		if err != nil {
+			log.Fatalf("Failed to parse template %s: %v", page, err)
+		}
+		templates[page] = tmpl
+	}
+}
+
 func initDB(dbDir string) *sql.DB {
 	if err := os.MkdirAll(dbDir, 0755); err != nil {
 		log.Fatalf("Failed to create database directory: %v", err)
@@ -62,19 +85,17 @@ func mergeData(data any, extra map[string]any) map[string]any {
 }
 
 func render(w http.ResponseWriter, _ *http.Request, name string, data any) {
-	tmpl, err := template.New("").ParseFS(shared.TemplatesFS, templateFolderPath+"/"+name, templateFolderPath+"/base.html")
-	if err != nil {
-		slog.Error("failed to parse template", "template", name, "error", err)
-		http.Error(w, "Error parsing template", http.StatusInternalServerError)
+	tmpl, ok := templates[name]
+	if !ok {
+		slog.Error("template not found", "template", name)
+		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
 	version := getUploaderJSVersion()
 	merged := mergeData(data, map[string]any{"UploaderJSVersion": version})
-	err = tmpl.ExecuteTemplate(w, "base", merged)
-	if err != nil {
+	if err := tmpl.ExecuteTemplate(w, "base", merged); err != nil {
 		slog.Error("failed to execute template", "template", name, "error", err)
 		http.Error(w, "Error executing template", http.StatusInternalServerError)
-		return
 	}
 }
 
@@ -92,11 +113,11 @@ func requestLogger(next http.Handler) http.Handler {
 
 func main() {
 	cfg := config.Load()
+	initTemplates()
 
 	db := initDB(cfg.DatabaseDir)
 	defer db.Close()
-	models.SetUserDB(db)
-	models.SetFSDB(db)
+	models.SetDB(db)
 
 	// Initialize virtual filesystem tables
 	if err := models.InitVirtualFileSystemTables(); err != nil {
@@ -107,24 +128,20 @@ func main() {
 		log.Fatalf("Failed to create root folder: %v", err)
 	}
 
+	controllers.SetRender(render)
+
 	router := http.NewServeMux()
 
 	// Public routes
 	router.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, "login.html", nil)
 	})
-	router.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
-		controllers.LoginHandler(w, r, render)
-	})
+	router.HandleFunc("POST /login", controllers.LoginHandler)
 	router.HandleFunc("GET /register", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, "register.html", nil)
 	})
-	router.HandleFunc("POST /register", func(w http.ResponseWriter, r *http.Request) {
-		controllers.RegisterHandler(w, r, render)
-	})
-	router.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
-		controllers.LogoutHandler(w, r, render)
-	})
+	router.HandleFunc("POST /register", controllers.RegisterHandler)
+	router.HandleFunc("POST /logout", controllers.LogoutHandler)
 	router.HandleFunc("GET /favicon.ico", http.NotFound)
 	router.HandleFunc("GET /404", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -139,12 +156,8 @@ func main() {
 	router.HandleFunc("GET /simplehost", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, "simplehost.html", nil)
 	}))
-	router.HandleFunc("GET /success", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
-		controllers.SuccessPageHandler(w, r, render)
-	}))
-	router.HandleFunc("GET /success-message", controllers.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
-		controllers.SuccessMessageHandler(w, r, render)
-	}))
+	router.HandleFunc("GET /success", controllers.AuthMiddleware(controllers.SuccessPageHandler))
+	router.HandleFunc("GET /success-message", controllers.AuthMiddleware(controllers.SuccessMessageHandler))
 
 	// Protected API routes
 	router.HandleFunc("POST /api/upload", controllers.AuthMiddleware(controllers.UploadHandler))

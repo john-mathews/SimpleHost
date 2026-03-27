@@ -16,13 +16,7 @@ func DownloadHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Missing fileId", http.StatusBadRequest)
 		return
 	}
-	claims, _ := r.Context().Value(claimsKey).(map[string]any)
-	userID := ""
-	if claims != nil {
-		if id, ok := claims["userId"].(string); ok {
-			userID = id
-		}
-	}
+	userID := GetUserIDFromRequest(r)
 	file, err := models.GetFileByID(fileID)
 	if err != nil {
 		http.Error(w, "File not found", http.StatusNotFound)
@@ -51,13 +45,7 @@ func PreviewHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Missing fileId", http.StatusBadRequest)
 		return
 	}
-	claims, _ := r.Context().Value(claimsKey).(map[string]any)
-	userID := ""
-	if claims != nil {
-		if id, ok := claims["userId"].(string); ok {
-			userID = id
-		}
-	}
+	userID := GetUserIDFromRequest(r)
 	file, err := models.GetFileByID(fileID)
 	if err != nil {
 		http.Error(w, "File not found", http.StatusNotFound)

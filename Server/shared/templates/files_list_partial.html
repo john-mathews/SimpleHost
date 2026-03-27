@@ -11,7 +11,9 @@
         <span>⬇️</span>
       </a>
       {{if .CanDelete}}
-      <button class="delete-file-btn" data-file-id="{{.ID}}" data-file-name="{{.Name}}" title="Delete" style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#c00;vertical-align:middle;cursor:pointer;">🗑️</button>
+      <button class="delete-file-btn" data-file-id="{{.ID}}" data-file-name="{{.Name}}" title="Delete"  style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#c00;vertical-align:middle;cursor:pointer;">🗑️</button>
+      <button class="rename-file-btn" data-file-id="{{.ID}}" data-file-name="{{.Name}}" title="Rename" style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#555;vertical-align:middle;cursor:pointer;">✏️</button>
+      <button class="move-file-btn"   data-file-id="{{.ID}}" data-file-name="{{.Name}}" title="Move"   style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#555;vertical-align:middle;cursor:pointer;">📂</button>
       {{end}}
     </div>
   {{end}}
@@ -45,6 +47,73 @@ function showFolderDeleteDialog(folderName, onChoice) {
   modal.querySelector('#del-all-btn').onclick = () => { document.body.removeChild(modal); onChoice('all'); };
   modal.querySelector('#cancel-del-btn').onclick = () => { document.body.removeChild(modal); };
 }
+
+function showRenameDialog(currentName, onConfirm) {
+  document.querySelectorAll('.rename-modal').forEach(m => m.remove());
+  let modal = document.createElement('div');
+  modal.className = 'rename-modal';
+  modal.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
+  modal.innerHTML = `
+    <div style="background:#fff;padding:2em;border-radius:8px;max-width:90vw;min-width:300px;text-align:center;box-shadow:0 2px 12px #0002;">
+      <div style="margin-bottom:1em;font-size:1.1em;">Rename '<b>${currentName}</b>'</div>
+      <input id="rename-input" type="text" value="${currentName}" style="width:100%;box-sizing:border-box;margin-bottom:1em;" />
+      <button id="rename-confirm-btn" disabled>Rename</button>
+      <button id="rename-cancel-btn">Cancel</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  const input = modal.querySelector('#rename-input');
+  const confirmBtn = modal.querySelector('#rename-confirm-btn');
+  input.select();
+  function updateBtn() {
+    const val = input.value.trim();
+    confirmBtn.disabled = val === '' || val === currentName;
+  }
+  input.addEventListener('input', updateBtn);
+  confirmBtn.onclick = () => { document.body.removeChild(modal); onConfirm(input.value.trim()); };
+  modal.querySelector('#rename-cancel-btn').onclick = () => { document.body.removeChild(modal); };
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !confirmBtn.disabled) confirmBtn.click();
+    if (e.key === 'Escape') modal.querySelector('#rename-cancel-btn').click();
+  });
+}
+
+function showMoveDialog(itemName, excludeID, onConfirm) {
+  document.querySelectorAll('.move-modal').forEach(m => m.remove());
+  let modal = document.createElement('div');
+  modal.className = 'move-modal';
+  modal.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
+  modal.innerHTML = `
+    <div style="background:#fff;padding:2em;border-radius:8px;max-width:90vw;min-width:300px;text-align:center;box-shadow:0 2px 12px #0002;">
+      <div style="margin-bottom:1em;font-size:1.1em;">Move '<b>${itemName}</b>' to...</div>
+      <select id="move-select" style="width:100%;box-sizing:border-box;margin-bottom:1em;padding:0.4em;"><option value="">Loading folders...</option></select>
+      <button id="move-confirm-btn" disabled>Move</button>
+      <button id="move-cancel-btn">Cancel</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  const select = modal.querySelector('#move-select');
+  const confirmBtn = modal.querySelector('#move-confirm-btn');
+  fetch('/api/folders')
+    .then(r => r.json())
+    .then(function(folders) {
+      select.innerHTML = '<option value="">— Select a folder —</option>';
+      (folders || []).forEach(function(f) {
+        if (f.ID === excludeID) return;
+        const opt = document.createElement('option');
+        opt.value = f.ID;
+        opt.textContent = f.Name;
+        select.appendChild(opt);
+      });
+    })
+    .catch(function() { select.innerHTML = '<option value="">Failed to load folders</option>'; });
+  select.addEventListener('change', function() {
+    confirmBtn.disabled = select.value === '';
+  });
+  confirmBtn.onclick = () => { document.body.removeChild(modal); onConfirm(select.value); };
+  modal.querySelector('#move-cancel-btn').onclick = () => { document.body.removeChild(modal); };
+}
+
 function attachDeleteHandlers() {
   document.querySelectorAll('.delete-file-btn').forEach(btn => {
     btn.onclick = function(e) {
@@ -74,8 +143,75 @@ function attachDeleteHandlers() {
     };
   });
 }
+
+function attachRenameHandlers() {
+  document.querySelectorAll('.rename-file-btn').forEach(btn => {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      const fileId = btn.getAttribute('data-file-id');
+      const fileName = btn.getAttribute('data-file-name');
+      showRenameDialog(fileName, function(newName) {
+        fetch(`/api/file/${fileId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName })
+        }).then(r => r.ok ? location.reload() : r.text().then(alert));
+      });
+    };
+  });
+  document.querySelectorAll('.rename-folder-btn').forEach(btn => {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      const folderId = btn.getAttribute('data-folder-id');
+      const folderName = btn.getAttribute('data-folder-name');
+      showRenameDialog(folderName, function(newName) {
+        fetch(`/api/folder/${folderId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName })
+        }).then(r => r.ok ? location.reload() : r.text().then(alert));
+      });
+    };
+  });
+}
+
+function attachMoveHandlers() {
+  document.querySelectorAll('.move-file-btn').forEach(btn => {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      const fileId = btn.getAttribute('data-file-id');
+      const fileName = btn.getAttribute('data-file-name');
+      showMoveDialog(fileName, null, function(targetId) {
+        fetch('/api/file/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file_id: fileId, target_folder_id: targetId })
+        }).then(r => r.ok ? location.reload() : r.text().then(alert));
+      });
+    };
+  });
+  document.querySelectorAll('.move-folder-btn').forEach(btn => {
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      const folderId = btn.getAttribute('data-folder-id');
+      const folderName = btn.getAttribute('data-folder-name');
+      showMoveDialog(folderName, folderId, function(targetId) {
+        fetch('/api/folder/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ folder_id: folderId, target_folder_id: targetId })
+        }).then(r => r.ok ? location.reload() : r.text().then(alert));
+      });
+    };
+  });
+}
+
 attachDeleteHandlers();
+attachRenameHandlers();
+attachMoveHandlers();
 document.body.addEventListener('htmx:afterSwap', function(evt) {
   attachDeleteHandlers();
+  attachRenameHandlers();
+  attachMoveHandlers();
 });
 </script>

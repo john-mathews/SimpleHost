@@ -8,6 +8,7 @@ import (
 )
 
 var ErrForbidden = errors.New("forbidden: user does not own this resource")
+var ErrCyclicMove = errors.New("cannot move a folder into itself or its own descendant")
 
 type Folder struct {
 	ID        string
@@ -305,4 +306,137 @@ func ConvertNullStringToString(ns sql.NullString) string {
 		return ns.String
 	}
 	return "" // Or handle the null case as needed, e.g., return a default value or an error
+}
+
+// RenameFile updates the name of a file in the DB.
+func RenameFile(fileID, newName, userID string) error {
+	file, err := GetFileByID(fileID)
+	if err != nil {
+		return err
+	}
+	if file == nil {
+		return sql.ErrNoRows
+	}
+	if file.OwnerID != userID {
+		return ErrForbidden
+	}
+	_, err = db.Exec(`UPDATE files SET name = ? WHERE id = ?`, newName, fileID)
+	return err
+}
+
+// RenameFolder updates the name of a folder in the DB.
+func RenameFolder(folderID, newName, userID string) error {
+	folder, err := GetFolderByID(folderID)
+	if err != nil {
+		return err
+	}
+	if folder == nil {
+		return sql.ErrNoRows
+	}
+	if folder.OwnerID != userID {
+		return ErrForbidden
+	}
+	_, err = db.Exec(`UPDATE folders SET name = ? WHERE id = ?`, newName, folderID)
+	return err
+}
+
+// MoveFile updates the folder_id of a file in the DB.
+func MoveFile(fileID, targetFolderID, userID string) error {
+	file, err := GetFileByID(fileID)
+	if err != nil {
+		return err
+	}
+	if file == nil {
+		return sql.ErrNoRows
+	}
+	if file.OwnerID != userID {
+		return ErrForbidden
+	}
+	target, err := GetFolderByID(targetFolderID)
+	if err != nil {
+		return err
+	}
+	if target == nil {
+		return sql.ErrNoRows
+	}
+	_, err = db.Exec(`UPDATE files SET folder_id = ? WHERE id = ?`, targetFolderID, fileID)
+	return err
+}
+
+// MoveFolder updates the parent_id of a folder in the DB.
+// Returns ErrCyclicMove if targetFolderID is the folder itself or one of its descendants.
+func MoveFolder(folderID, targetFolderID, userID string) error {
+	folder, err := GetFolderByID(folderID)
+	if err != nil {
+		return err
+	}
+	if folder == nil {
+		return sql.ErrNoRows
+	}
+	if folder.OwnerID != userID {
+		return ErrForbidden
+	}
+	if folderID == targetFolderID {
+		return ErrCyclicMove
+	}
+	descendant, err := isFolderDescendant(targetFolderID, folderID)
+	if err != nil {
+		return err
+	}
+	if descendant {
+		return ErrCyclicMove
+	}
+	target, err := GetFolderByID(targetFolderID)
+	if err != nil {
+		return err
+	}
+	if target == nil {
+		return sql.ErrNoRows
+	}
+	_, err = db.Exec(`UPDATE folders SET parent_id = ? WHERE id = ?`, targetFolderID, folderID)
+	return err
+}
+
+// isFolderDescendant reports whether candidateID is a descendant of ancestorID
+// by walking up the parent chain from candidateID.
+func isFolderDescendant(candidateID, ancestorID string) (bool, error) {
+	currentID := candidateID
+	for currentID != "" && currentID != "root" {
+		folder, err := GetFolderByID(currentID)
+		if err != nil {
+			return false, err
+		}
+		if folder == nil {
+			break
+		}
+		if !folder.ParentID.Valid {
+			break
+		}
+		parentID := folder.ParentID.String
+		if parentID == ancestorID {
+			return true, nil
+		}
+		currentID = parentID
+	}
+	return false, nil
+}
+
+// GetAllFoldersForUser returns all folders owned by the given user, sorted by name.
+func GetAllFoldersForUser(userID string) ([]Folder, error) {
+	rows, err := db.Query(`SELECT id, name, parent_id, owner_id, is_private FROM folders WHERE owner_id = ? ORDER BY name ASC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var folders []Folder
+	for rows.Next() {
+		var f Folder
+		var parentID sql.NullString
+		if err := rows.Scan(&f.ID, &f.Name, &parentID, &f.OwnerID, &f.IsPrivate); err != nil {
+			return nil, err
+		}
+		f.ParentID = parentID
+		folders = append(folders, f)
+	}
+	return folders, rows.Err()
 }

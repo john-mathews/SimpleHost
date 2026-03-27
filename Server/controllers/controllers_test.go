@@ -625,3 +625,389 @@ func TestDownloadHandler_PrivateFile(t *testing.T) {
 		t.Errorf("expected 403, got %d", rr.Code)
 	}
 }
+
+// --- Rename File Tests ---
+
+func TestRenameFileHandler(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFile(models.File{
+		ID: "ren-f1", Name: "old.txt", FolderID: "root",
+		StoragePath: "/nonexistent", OwnerID: "user-1", UploadedDate: time.Now(),
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": "new.txt"})
+	req := httptest.NewRequest("PATCH", "/api/file/ren-f1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-f1")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	RenameFileHandler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rr.Code)
+	}
+	file, err := models.GetFileByID("ren-f1")
+	if err != nil {
+		t.Fatalf("GetFileByID failed: %v", err)
+	}
+	if file.Name != "new.txt" {
+		t.Errorf("expected name 'new.txt', got %q", file.Name)
+	}
+}
+
+func TestRenameFileHandler_Forbidden(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFile(models.File{
+		ID: "ren-f2", Name: "old.txt", FolderID: "root",
+		StoragePath: "/nonexistent", OwnerID: "user-1", UploadedDate: time.Now(),
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": "new.txt"})
+	req := httptest.NewRequest("PATCH", "/api/file/ren-f2", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-f2")
+	req = addClaimsContext(req, "user-2", "notowner")
+	rr := httptest.NewRecorder()
+
+	RenameFileHandler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected 403, got %d", rr.Code)
+	}
+}
+
+func TestRenameFileHandler_EmptyName(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFile(models.File{
+		ID: "ren-f3", Name: "old.txt", FolderID: "root",
+		StoragePath: "/nonexistent", OwnerID: "user-1", UploadedDate: time.Now(),
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": "   "})
+	req := httptest.NewRequest("PATCH", "/api/file/ren-f3", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-f3")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	RenameFileHandler(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+// --- Rename Folder Tests ---
+
+func TestRenameFolderHandler(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "ren-d1", Name: "OldFolder",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": "NewFolder"})
+	req := httptest.NewRequest("PATCH", "/api/folder/ren-d1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-d1")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	RenameFolderHandler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rr.Code)
+	}
+	folder, err := models.GetFolderByID("ren-d1")
+	if err != nil {
+		t.Fatalf("GetFolderByID failed: %v", err)
+	}
+	if folder.Name != "NewFolder" {
+		t.Errorf("expected name 'NewFolder', got %q", folder.Name)
+	}
+}
+
+func TestRenameFolderHandler_Forbidden(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "ren-d2", Name: "OldFolder",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": "NewFolder"})
+	req := httptest.NewRequest("PATCH", "/api/folder/ren-d2", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-d2")
+	req = addClaimsContext(req, "user-2", "notowner")
+	rr := httptest.NewRecorder()
+
+	RenameFolderHandler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected 403, got %d", rr.Code)
+	}
+}
+
+func TestRenameFolderHandler_EmptyName(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "ren-d3", Name: "OldFolder",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"name": ""})
+	req := httptest.NewRequest("PATCH", "/api/folder/ren-d3", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "ren-d3")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	RenameFolderHandler(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+// --- Move File Tests ---
+
+func TestMoveFileHandler(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "mv-target", Name: "Target",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFile(models.File{
+		ID: "mv-f1", Name: "move.txt", FolderID: "root",
+		StoragePath: "/nonexistent", OwnerID: "user-1", UploadedDate: time.Now(),
+	})
+
+	body, _ := json.Marshal(map[string]string{"file_id": "mv-f1", "target_folder_id": "mv-target"})
+	req := httptest.NewRequest("POST", "/api/file/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	MoveFileHandler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rr.Code)
+	}
+	file, err := models.GetFileByID("mv-f1")
+	if err != nil {
+		t.Fatalf("GetFileByID failed: %v", err)
+	}
+	if file.FolderID != "mv-target" {
+		t.Errorf("expected FolderID 'mv-target', got %q", file.FolderID)
+	}
+}
+
+func TestMoveFileHandler_Forbidden(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "mv-target2", Name: "Target",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFile(models.File{
+		ID: "mv-f2", Name: "move.txt", FolderID: "root",
+		StoragePath: "/nonexistent", OwnerID: "user-1", UploadedDate: time.Now(),
+	})
+
+	body, _ := json.Marshal(map[string]string{"file_id": "mv-f2", "target_folder_id": "mv-target2"})
+	req := httptest.NewRequest("POST", "/api/file/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-2", "notowner")
+	rr := httptest.NewRecorder()
+
+	MoveFileHandler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected 403, got %d", rr.Code)
+	}
+}
+
+func TestMoveFileHandler_MissingFields(t *testing.T) {
+	setupControllerTest(t)
+
+	body, _ := json.Marshal(map[string]string{"file_id": ""})
+	req := httptest.NewRequest("POST", "/api/file/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	MoveFileHandler(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+// --- Move Folder Tests ---
+
+func TestMoveFolderHandler(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "mvd-a", Name: "A",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFolder(models.Folder{
+		ID: "mvd-b", Name: "B",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"folder_id": "mvd-a", "target_folder_id": "mvd-b"})
+	req := httptest.NewRequest("POST", "/api/folder/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	MoveFolderHandler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rr.Code)
+	}
+	folder, err := models.GetFolderByID("mvd-a")
+	if err != nil {
+		t.Fatalf("GetFolderByID failed: %v", err)
+	}
+	if !folder.ParentID.Valid || folder.ParentID.String != "mvd-b" {
+		t.Errorf("expected parent 'mvd-b', got %v", folder.ParentID)
+	}
+}
+
+func TestMoveFolderHandler_Cyclic(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "cyc-d1", Name: "A",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"folder_id": "cyc-d1", "target_folder_id": "cyc-d1"})
+	req := httptest.NewRequest("POST", "/api/folder/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	MoveFolderHandler(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+func TestMoveFolderHandler_CyclicDescendant(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "cyc-d2", Name: "A",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFolder(models.Folder{
+		ID: "cyc-d3", Name: "B",
+		ParentID: sql.NullString{String: "cyc-d2", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"folder_id": "cyc-d2", "target_folder_id": "cyc-d3"})
+	req := httptest.NewRequest("POST", "/api/folder/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	MoveFolderHandler(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rr.Code)
+	}
+}
+
+func TestMoveFolderHandler_Forbidden(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "mvd-forbidden", Name: "A",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFolder(models.Folder{
+		ID: "mvd-forbidden-tgt", Name: "B",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+
+	body, _ := json.Marshal(map[string]string{"folder_id": "mvd-forbidden", "target_folder_id": "mvd-forbidden-tgt"})
+	req := httptest.NewRequest("POST", "/api/folder/move", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = addClaimsContext(req, "user-2", "notowner")
+	rr := httptest.NewRecorder()
+
+	MoveFolderHandler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected 403, got %d", rr.Code)
+	}
+}
+
+// --- FolderListForMove Tests ---
+
+func TestFolderListForMoveHandler(t *testing.T) {
+	setupControllerTest(t)
+
+	models.InsertFolder(models.Folder{
+		ID: "lm-1", Name: "Alpha",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFolder(models.Folder{
+		ID: "lm-2", Name: "Beta",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-1",
+	})
+	models.InsertFolder(models.Folder{
+		ID: "lm-3", Name: "Other",
+		ParentID: sql.NullString{String: "root", Valid: true},
+		OwnerID:  "user-2",
+	})
+
+	req := httptest.NewRequest("GET", "/api/folders", nil)
+	req = addClaimsContext(req, "user-1", "owner")
+	rr := httptest.NewRecorder()
+
+	FolderListForMoveHandler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", rr.Code)
+	}
+	var folders []map[string]any
+	if err := json.NewDecoder(rr.Body).Decode(&folders); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(folders) != 2 {
+		t.Errorf("expected 2 folders, got %d", len(folders))
+	}
+	for _, f := range folders {
+		if f["OwnerID"] != "user-1" {
+			t.Errorf("expected only user-1 folders, got owner %v", f["OwnerID"])
+		}
+	}
+}

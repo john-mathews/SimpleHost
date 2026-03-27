@@ -12,5 +12,7 @@
   <span class="name" style="flex:1;">{{.Name}}</span>
   {{if .CanDelete}}
   <button class="delete-folder-btn" data-folder-id="{{.ID}}" data-folder-name="{{.Name}}" title="Delete Folder" style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#c00;vertical-align:middle;cursor:pointer;">🗑️</button>
+  <button class="rename-folder-btn" data-folder-id="{{.ID}}" data-folder-name="{{.Name}}" title="Rename Folder" style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#555;vertical-align:middle;cursor:pointer;">✏️</button>
+  <button class="move-folder-btn"   data-folder-id="{{.ID}}" data-folder-name="{{.Name}}" title="Move Folder"   style="display:flex;padding:0 0.3em;margin-left:0.3em;font-size:0.9em;line-height:1.2em;height:1.5em;width:1.5em;background:none;border:none;color:#555;vertical-align:middle;cursor:pointer;">📂</button>
   {{end}}
 </div>

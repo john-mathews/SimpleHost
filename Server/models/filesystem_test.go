@@ -320,3 +320,166 @@ func TestGetAllFilesInFolderRecursive(t *testing.T) {
 		t.Errorf("expected 1 subfolder, got %d", len(folders))
 	}
 }
+
+func TestRenameFile(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFile(File{ID: "rf-file", Name: "old.txt", FolderID: "root", StoragePath: "/tmp/rf", OwnerID: "user-1", UploadedDate: time.Now()})
+
+	if err := RenameFile("rf-file", "new.txt", "user-1"); err != nil {
+		t.Fatalf("RenameFile failed: %v", err)
+	}
+	file, err := GetFileByID("rf-file")
+	if err != nil {
+		t.Fatalf("GetFileByID failed: %v", err)
+	}
+	if file.Name != "new.txt" {
+		t.Errorf("expected name 'new.txt', got %q", file.Name)
+	}
+}
+
+func TestRenameFile_Forbidden(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFile(File{ID: "rf-file2", Name: "old.txt", FolderID: "root", StoragePath: "/tmp/rf2", OwnerID: "user-1", UploadedDate: time.Now()})
+
+	err := RenameFile("rf-file2", "new.txt", "user-2")
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestRenameFolder(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "rf-folder", Name: "OldName", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+
+	if err := RenameFolder("rf-folder", "NewName", "user-1"); err != nil {
+		t.Fatalf("RenameFolder failed: %v", err)
+	}
+	folder, err := GetFolderByID("rf-folder")
+	if err != nil {
+		t.Fatalf("GetFolderByID failed: %v", err)
+	}
+	if folder.Name != "NewName" {
+		t.Errorf("expected name 'NewName', got %q", folder.Name)
+	}
+}
+
+func TestRenameFolder_Forbidden(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "rf-folder2", Name: "OldName", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+
+	err := RenameFolder("rf-folder2", "NewName", "user-2")
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestMoveFile(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "mf-target", Name: "Target", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFile(File{ID: "mf-file", Name: "move.txt", FolderID: "root", StoragePath: "/tmp/mf", OwnerID: "user-1", UploadedDate: time.Now()})
+
+	if err := MoveFile("mf-file", "mf-target", "user-1"); err != nil {
+		t.Fatalf("MoveFile failed: %v", err)
+	}
+	file, err := GetFileByID("mf-file")
+	if err != nil {
+		t.Fatalf("GetFileByID failed: %v", err)
+	}
+	if file.FolderID != "mf-target" {
+		t.Errorf("expected FolderID 'mf-target', got %q", file.FolderID)
+	}
+}
+
+func TestMoveFile_Forbidden(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "mf-target2", Name: "Target", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFile(File{ID: "mf-file2", Name: "move.txt", FolderID: "root", StoragePath: "/tmp/mf2", OwnerID: "user-1", UploadedDate: time.Now()})
+
+	err := MoveFile("mf-file2", "mf-target2", "user-2")
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestMoveFolder(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "mv-a", Name: "A", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "mv-b", Name: "B", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+
+	if err := MoveFolder("mv-a", "mv-b", "user-1"); err != nil {
+		t.Fatalf("MoveFolder failed: %v", err)
+	}
+	folder, err := GetFolderByID("mv-a")
+	if err != nil {
+		t.Fatalf("GetFolderByID failed: %v", err)
+	}
+	if !folder.ParentID.Valid || folder.ParentID.String != "mv-b" {
+		t.Errorf("expected parent 'mv-b', got %v", folder.ParentID)
+	}
+}
+
+func TestMoveFolder_CyclicSelf(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "cyc-a", Name: "A", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+
+	err := MoveFolder("cyc-a", "cyc-a", "user-1")
+	if !errors.Is(err, ErrCyclicMove) {
+		t.Errorf("expected ErrCyclicMove, got %v", err)
+	}
+}
+
+func TestMoveFolder_CyclicDescendant(t *testing.T) {
+	setupTestDB(t)
+
+	// root -> cyc2-a -> cyc2-b -> cyc2-c
+	InsertFolder(Folder{ID: "cyc2-a", Name: "A", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "cyc2-b", Name: "B", ParentID: sql.NullString{String: "cyc2-a", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "cyc2-c", Name: "C", ParentID: sql.NullString{String: "cyc2-b", Valid: true}, OwnerID: "user-1"})
+
+	// Try to move A into C (C is a descendant of A)
+	err := MoveFolder("cyc2-a", "cyc2-c", "user-1")
+	if !errors.Is(err, ErrCyclicMove) {
+		t.Errorf("expected ErrCyclicMove, got %v", err)
+	}
+}
+
+func TestMoveFolder_Forbidden(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "mv-forbidden", Name: "A", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "mv-forbidden-tgt", Name: "B", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+
+	err := MoveFolder("mv-forbidden", "mv-forbidden-tgt", "user-2")
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestGetAllFoldersForUser(t *testing.T) {
+	setupTestDB(t)
+
+	InsertFolder(Folder{ID: "gaf-1", Name: "Alpha", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "gaf-2", Name: "Beta", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-1"})
+	InsertFolder(Folder{ID: "gaf-3", Name: "Other", ParentID: sql.NullString{String: "root", Valid: true}, OwnerID: "user-2"})
+
+	folders, err := GetAllFoldersForUser("user-1")
+	if err != nil {
+		t.Fatalf("GetAllFoldersForUser failed: %v", err)
+	}
+	if len(folders) != 2 {
+		t.Errorf("expected 2 folders, got %d", len(folders))
+	}
+	for _, f := range folders {
+		if f.OwnerID != "user-1" {
+			t.Errorf("expected only user-1 folders, got owner %q", f.OwnerID)
+		}
+	}
+}

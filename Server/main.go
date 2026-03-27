@@ -166,7 +166,12 @@ func main() {
 	router.HandleFunc("GET /api/download", controllers.AuthMiddleware(controllers.DownloadHandler))
 	router.HandleFunc("GET /api/breadcrumbs", controllers.AuthMiddleware(controllers.BreadcrumbsHandler))
 	router.HandleFunc("DELETE /api/file/{id}", controllers.AuthMiddleware(controllers.DeleteFileHandler))
+	router.HandleFunc("PATCH /api/file/{id}", controllers.AuthMiddleware(controllers.RenameFileHandler))
+	router.HandleFunc("POST /api/file/move", controllers.AuthMiddleware(controllers.MoveFileHandler))
 	router.HandleFunc("POST /api/folder/delete", controllers.AuthMiddleware(controllers.DeleteFolderHandler))
+	router.HandleFunc("PATCH /api/folder/{id}", controllers.AuthMiddleware(controllers.RenameFolderHandler))
+	router.HandleFunc("POST /api/folder/move", controllers.AuthMiddleware(controllers.MoveFolderHandler))
+	router.HandleFunc("GET /api/folders", controllers.AuthMiddleware(controllers.FolderListForMoveHandler))
 
 	// Catch-all for unknown routes
 	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

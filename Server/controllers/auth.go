@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -172,4 +173,84 @@ func GetUserIDFromRequest(r *http.Request) string {
 		}
 	}
 	return userID
+}
+
+func ForgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	email := r.FormValue("email")
+
+	// Always show the same message to avoid revealing whether an email exists
+	successMsg := "If an account with that email exists, we've sent a password reset link."
+
+	user, err := models.GetUserByEmail(email)
+	if err != nil {
+		// User not found — still show success message
+		render(w, r, "forgot_password.html", map[string]any{"Message": successMsg})
+		return
+	}
+
+	token, err := models.CreatePasswordResetToken(user.ID)
+	if err != nil {
+		slog.Error("failed to create reset token", "error", err)
+		render(w, r, "forgot_password.html", map[string]any{"Message": successMsg})
+		return
+	}
+
+	if err := SendPasswordResetEmail(user.Email, token); err != nil {
+		slog.Error("failed to send reset email", "error", err)
+	}
+
+	render(w, r, "forgot_password.html", map[string]any{"Message": successMsg})
+}
+
+func ResetPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		render(w, r, "reset_password.html", map[string]any{"Error": "Invalid or missing reset token."})
+		return
+	}
+
+	_, err := models.ValidateResetToken(token)
+	if err != nil {
+		render(w, r, "reset_password.html", map[string]any{"Error": "This reset link is invalid or has expired."})
+		return
+	}
+
+	render(w, r, "reset_password.html", map[string]any{"Token": token})
+}
+
+func ResetPasswordSubmitHandler(w http.ResponseWriter, r *http.Request) {
+	token := r.FormValue("token")
+	password := r.FormValue("password")
+	retype := r.FormValue("retype")
+
+	if password != retype {
+		render(w, r, "reset_password.html", map[string]any{"Error": "Passwords do not match.", "Token": token})
+		return
+	}
+
+	if !validatePassword(password) {
+		render(w, r, "reset_password.html", map[string]any{
+			"Error": "Password must be at least 8 characters and include uppercase, lowercase, number, and special character.",
+			"Token": token,
+		})
+		return
+	}
+
+	userID, err := models.ValidateResetToken(token)
+	if err != nil {
+		render(w, r, "reset_password.html", map[string]any{"Error": "This reset link is invalid or has expired."})
+		return
+	}
+
+	if err := models.ResetPassword(userID, password); err != nil {
+		slog.Error("failed to reset password", "error", err)
+		render(w, r, "reset_password.html", map[string]any{"Error": "Failed to reset password. Please try again.", "Token": token})
+		return
+	}
+
+	if err := models.InvalidateResetToken(token); err != nil {
+		slog.Error("failed to invalidate reset token", "error", err)
+	}
+
+	render(w, r, "login.html", map[string]any{"Message": "Password reset successfully! Please log in."})
 }

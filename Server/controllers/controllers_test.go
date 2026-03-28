@@ -29,6 +29,9 @@ func setupControllerTest(t *testing.T) {
 	t.Setenv("DATABASE_DIR", t.TempDir())
 	t.Setenv("UPLOAD_DIR", t.TempDir())
 	t.Setenv("SECURE_COOKIES", "false")
+	t.Setenv("RESEND_API_KEY", "re_test_key")
+	t.Setenv("APP_DOMAIN", "http://localhost:8080")
+	t.Setenv("FROM_EMAIL", "test@localhost")
 	config.Load()
 
 	db, err := sql.Open("sqlite", ":memory:")
@@ -44,6 +47,18 @@ func setupControllerTest(t *testing.T) {
 	);`)
 	if err != nil {
 		t.Fatalf("failed to create users table: %v", err)
+	}
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS password_reset_tokens (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		token TEXT UNIQUE NOT NULL,
+		expires_at DATETIME NOT NULL,
+		used BOOLEAN DEFAULT FALSE,
+		FOREIGN KEY (user_id) REFERENCES users(id)
+	);`)
+	if err != nil {
+		t.Fatalf("failed to create password_reset_tokens table: %v", err)
 	}
 
 	models.SetDB(db)

@@ -30,6 +30,8 @@ func initTemplates() {
 		"simplehost.html",
 		"success.html",
 		"404.html",
+		"forgot_password.html",
+		"reset_password.html",
 	}
 	for _, page := range pages {
 		tmpl, err := template.New("").ParseFS(shared.TemplatesFS,
@@ -61,6 +63,20 @@ func initDB(dbDir string) *sql.DB {
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	createResetTokensTable := `CREATE TABLE IF NOT EXISTS password_reset_tokens (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		token TEXT UNIQUE NOT NULL,
+		expires_at DATETIME NOT NULL,
+		used BOOLEAN DEFAULT FALSE,
+		FOREIGN KEY (user_id) REFERENCES users(id)
+	);`
+	_, err = db.Exec(createResetTokensTable)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	return db
 }
 
@@ -142,6 +158,12 @@ func main() {
 	})
 	router.HandleFunc("POST /register", controllers.RegisterHandler)
 	router.HandleFunc("POST /logout", controllers.LogoutHandler)
+	router.HandleFunc("GET /forgot-password", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, "forgot_password.html", nil)
+	})
+	router.HandleFunc("POST /forgot-password", controllers.ForgotPasswordHandler)
+	router.HandleFunc("GET /reset-password", controllers.ResetPasswordHandler)
+	router.HandleFunc("POST /reset-password", controllers.ResetPasswordSubmitHandler)
 	router.HandleFunc("GET /favicon.ico", http.NotFound)
 	router.HandleFunc("GET /404", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

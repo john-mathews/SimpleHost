@@ -13,6 +13,9 @@ type Config struct {
 	DatabaseDir    string
 	UploadDir      string
 	SecureCookies  bool
+	ResendAPIKey   string
+	AppDomain      string
+	FromEmail      string
 }
 
 var cfg Config
@@ -26,6 +29,9 @@ func Load() Config {
 		DatabaseDir:   requiredEnv("DATABASE_DIR"),
 		UploadDir:     requiredEnv("UPLOAD_DIR"),
 		SecureCookies: requiredEnv("SECURE_COOKIES") == "true",
+		ResendAPIKey:  requiredEnv("RESEND_API_KEY"),
+		AppDomain:     requiredEnv("APP_DOMAIN"),
+		FromEmail:     requiredEnv("FROM_EMAIL"),
 	}
 
 	return cfg

@@ -11,12 +11,23 @@ import (
 )
 
 var ErrTokenInvalid = errors.New("reset token is invalid or expired")
+var ErrInvitationInvalid = errors.New("invitation token is invalid or expired")
+
+type PendingInvitation struct {
+	ID        string
+	Email     string
+	Token     string
+	ExpiresAt time.Time
+	InvitedBy string
+	CreatedAt time.Time
+}
 
 type User struct {
 	ID       string
 	Username string
 	Email    string
 	Password string
+	IsAdmin  bool
 }
 
 func CreateUser(username, email, password string) error {
@@ -43,7 +54,7 @@ func VerifyUser(username, password string) bool {
 
 func GetUserByUsername(username string) (*User, error) {
 	var user User
-	err := db.QueryRow("SELECT id, username, email, password FROM users WHERE username = ?", username).Scan(&user.ID, &user.Username, &user.Email, &user.Password)
+	err := db.QueryRow("SELECT id, username, email, password, is_admin FROM users WHERE username = ?", username).Scan(&user.ID, &user.Username, &user.Email, &user.Password, &user.IsAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +63,7 @@ func GetUserByUsername(username string) (*User, error) {
 
 func GetUserByEmail(email string) (*User, error) {
 	var user User
-	err := db.QueryRow("SELECT id, username, email, password FROM users WHERE email = ?", email).Scan(&user.ID, &user.Username, &user.Email, &user.Password)
+	err := db.QueryRow("SELECT id, username, email, password, is_admin FROM users WHERE email = ?", email).Scan(&user.ID, &user.Username, &user.Email, &user.Password, &user.IsAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -106,5 +117,56 @@ func ResetPassword(userID, newPassword string) error {
 		return err
 	}
 	_, err = db.Exec("UPDATE users SET password = ? WHERE id = ?", string(hash), userID)
+	return err
+}
+
+func CreateInvitation(email, invitedBy string, lifetime time.Duration) (string, error) {
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(tokenBytes)
+	id := uuid.NewString()
+	expiresAt := time.Now().Add(lifetime)
+
+	_, err := db.Exec(
+		"INSERT INTO pending_invitations (id, email, token, expires_at, invited_by) VALUES (?, ?, ?, ?, ?)",
+		id, email, token, expiresAt, invitedBy,
+	)
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func GetPendingInvitationByEmail(email string) (*PendingInvitation, error) {
+	var inv PendingInvitation
+	err := db.QueryRow(
+		"SELECT id, email, token, expires_at, invited_by, created_at FROM pending_invitations WHERE email = ? AND expires_at > ?",
+		email, time.Now(),
+	).Scan(&inv.ID, &inv.Email, &inv.Token, &inv.ExpiresAt, &inv.InvitedBy, &inv.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func ValidateInvitation(token string) (*PendingInvitation, error) {
+	var inv PendingInvitation
+	err := db.QueryRow(
+		"SELECT id, email, token, expires_at, invited_by, created_at FROM pending_invitations WHERE token = ?",
+		token,
+	).Scan(&inv.ID, &inv.Email, &inv.Token, &inv.ExpiresAt, &inv.InvitedBy, &inv.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if time.Now().After(inv.ExpiresAt) {
+		return nil, ErrInvitationInvalid
+	}
+	return &inv, nil
+}
+
+func InvalidateInvitation(token string) error {
+	_, err := db.Exec("DELETE FROM pending_invitations WHERE token = ?", token)
 	return err
 }

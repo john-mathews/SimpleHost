@@ -20,10 +20,11 @@ func jwtKeyBytes() []byte {
 	return []byte(config.Get().JWTSecret)
 }
 
-func GenerateJWT(userId, username string) (string, error) {
+func GenerateJWT(userId, username string, isAdmin bool) (string, error) {
 	claims := jwt.MapClaims{
 		"userId":   userId,
 		"username": username,
+		"isAdmin":  isAdmin,
 		"exp":      time.Now().Add(24 * time.Hour).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -53,7 +54,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 			render(w, r, "login.html", map[string]any{"Error": "Server error"})
 			return
 		}
-		token, err := GenerateJWT(user.ID, username)
+		token, err := GenerateJWT(user.ID, username, user.IsAdmin)
 		if err != nil {
 			render(w, r, "login.html", map[string]any{"Error": "Server error"})
 			return
@@ -74,22 +75,59 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func RegisterHandler(w http.ResponseWriter, r *http.Request) {
-	email := r.FormValue("email")
+	token := r.FormValue("token")
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 	retype := r.FormValue("retype")
+
+	// Determine email source and validate access
+	var email string
+	var invitation *models.PendingInvitation
+	if token != "" {
+		// Invitation-based registration
+		var err error
+		invitation, err = models.ValidateInvitation(token)
+		if err != nil {
+			render(w, r, "register.html", map[string]any{"Error": "This invitation link is invalid or has expired."})
+			return
+		}
+		email = invitation.Email
+	} else if config.Get().PublicRegistration {
+		// Public registration
+		email = r.FormValue("email")
+	} else {
+		http.Error(w, "Registration is disabled", http.StatusForbidden)
+		return
+	}
+
+	// Re-render helper for validation errors
+	errData := func(msg string) map[string]any {
+		data := map[string]any{"Error": msg}
+		if invitation != nil {
+			data["Token"] = token
+			data["Email"] = email
+			data["InviteMode"] = true
+		}
+		return data
+	}
+
 	if password != retype {
-		render(w, r, "register.html", map[string]any{"Error": "Passwords do not match"})
+		render(w, r, "register.html", errData("Passwords do not match"))
 		return
 	}
 	if !validatePassword(password) {
-		render(w, r, "register.html", map[string]any{"Error": "Password must be at least 8 characters and include uppercase, lowercase, number, and special character."})
+		render(w, r, "register.html", errData("Password must be at least 8 characters and include uppercase, lowercase, number, and special character."))
 		return
 	}
 	if err := models.CreateUser(username, email, password); err != nil {
-		render(w, r, "register.html", map[string]any{"Error": "Username or email already exists."})
+		render(w, r, "register.html", errData("Username or email already exists."))
 		return
 	}
+
+	if invitation != nil {
+		models.InvalidateInvitation(token)
+	}
+
 	render(w, r, "login.html", map[string]any{"Message": "Account created! Please log in."})
 }
 
@@ -173,6 +211,26 @@ func GetUserIDFromRequest(r *http.Request) string {
 		}
 	}
 	return userID
+}
+
+func IsAdminFromRequest(r *http.Request) bool {
+	claims, _ := r.Context().Value(claimsKey).(map[string]any)
+	if claims == nil {
+		return false
+	}
+	isAdmin, _ := claims["isAdmin"].(bool)
+	return isAdmin
+}
+
+// AdminMiddleware wraps a handler and ensures the user is authenticated and an admin
+func AdminMiddleware(next http.HandlerFunc) http.HandlerFunc {
+	return AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		if !IsAdminFromRequest(r) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	})
 }
 
 func ForgotPasswordHandler(w http.ResponseWriter, r *http.Request) {

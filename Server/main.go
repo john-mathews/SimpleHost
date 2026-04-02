@@ -32,6 +32,7 @@ func initTemplates() {
 		"404.html",
 		"forgot_password.html",
 		"reset_password.html",
+		"admin_create_user.html",
 	}
 	for _, page := range pages {
 		tmpl, err := template.New("").ParseFS(shared.TemplatesFS,
@@ -77,6 +78,23 @@ func initDB(dbDir string) *sql.DB {
 		log.Fatal(err)
 	}
 
+	// Migration: add is_admin column if it doesn't exist (ignore error if already present)
+	db.Exec("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE")
+
+	createInvitationsTable := `CREATE TABLE IF NOT EXISTS pending_invitations (
+		id TEXT PRIMARY KEY,
+		email TEXT NOT NULL,
+		token TEXT UNIQUE NOT NULL,
+		expires_at DATETIME NOT NULL,
+		invited_by TEXT NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (invited_by) REFERENCES users(id)
+	);`
+	_, err = db.Exec(createInvitationsTable)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	return db
 }
 
@@ -100,7 +118,7 @@ func mergeData(data any, extra map[string]any) map[string]any {
 	return m
 }
 
-func render(w http.ResponseWriter, _ *http.Request, name string, data any) {
+func render(w http.ResponseWriter, r *http.Request, name string, data any) {
 	tmpl, ok := templates[name]
 	if !ok {
 		slog.Error("template not found", "template", name)
@@ -108,7 +126,11 @@ func render(w http.ResponseWriter, _ *http.Request, name string, data any) {
 		return
 	}
 	version := getUploaderJSVersion()
-	merged := mergeData(data, map[string]any{"UploaderJSVersion": version})
+	merged := mergeData(data, map[string]any{
+		"UploaderJSVersion":  version,
+		"PublicRegistration": config.Get().PublicRegistration,
+		"IsAdmin":            controllers.IsAdminFromRequest(r),
+	})
 	if err := tmpl.ExecuteTemplate(w, "base", merged); err != nil {
 		slog.Error("failed to execute template", "template", name, "error", err)
 		http.Error(w, "Error executing template", http.StatusInternalServerError)
@@ -154,7 +176,26 @@ func main() {
 	})
 	router.HandleFunc("POST /login", controllers.LoginHandler)
 	router.HandleFunc("GET /register", func(w http.ResponseWriter, r *http.Request) {
-		render(w, r, "register.html", nil)
+		if config.Get().PublicRegistration {
+			render(w, r, "register.html", nil)
+			return
+		}
+		// Private mode: require a valid invitation token
+		token := r.URL.Query().Get("token")
+		if token == "" {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		invitation, err := models.ValidateInvitation(token)
+		if err != nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		render(w, r, "register.html", map[string]any{
+			"Token":      token,
+			"Email":      invitation.Email,
+			"InviteMode": true,
+		})
 	})
 	router.HandleFunc("POST /register", controllers.RegisterHandler)
 	router.HandleFunc("POST /logout", controllers.LogoutHandler)
@@ -180,6 +221,10 @@ func main() {
 	}))
 	router.HandleFunc("GET /success", controllers.AuthMiddleware(controllers.SuccessPageHandler))
 	router.HandleFunc("GET /success-message", controllers.AuthMiddleware(controllers.SuccessMessageHandler))
+
+	// Admin routes
+	router.HandleFunc("GET /admin/create-user", controllers.AdminMiddleware(controllers.AdminCreateUserPageHandler))
+	router.HandleFunc("POST /admin/create-user", controllers.AdminMiddleware(controllers.AdminCreateUserHandler))
 
 	// Protected API routes
 	router.HandleFunc("POST /api/upload", controllers.AuthMiddleware(controllers.UploadHandler))

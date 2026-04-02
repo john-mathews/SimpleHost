@@ -5,17 +5,20 @@ import (
 	"log"
 	"os"
 	"strings"
+	"time"
 )
 
 type Config struct {
-	JWTSecret      string
-	Port           string
-	DatabaseDir    string
-	UploadDir      string
-	SecureCookies  bool
-	ResendAPIKey   string
-	AppDomain      string
-	FromEmail      string
+	JWTSecret          string
+	Port               string
+	DatabaseDir        string
+	UploadDir          string
+	SecureCookies      bool
+	ResendAPIKey       string
+	AppDomain          string
+	FromEmail          string
+	PublicRegistration      bool
+	InvitationTokenLifetime time.Duration
 }
 
 var cfg Config
@@ -29,9 +32,11 @@ func Load() Config {
 		DatabaseDir:   requiredEnv("DATABASE_DIR"),
 		UploadDir:     requiredEnv("UPLOAD_DIR"),
 		SecureCookies: requiredEnv("SECURE_COOKIES") == "true",
-		ResendAPIKey:  requiredEnv("RESEND_API_KEY"),
-		AppDomain:     requiredEnv("APP_DOMAIN"),
-		FromEmail:     requiredEnv("FROM_EMAIL"),
+		ResendAPIKey:       requiredEnv("RESEND_API_KEY"),
+		AppDomain:          requiredEnv("APP_DOMAIN"),
+		FromEmail:          requiredEnv("FROM_EMAIL"),
+		PublicRegistration:      optionalEnv("PUBLIC_REGISTRATION", "false") == "true",
+		InvitationTokenLifetime: parseDuration("INVITATION_TOKEN_LIFETIME", 48*time.Hour),
 	}
 
 	return cfg
@@ -45,6 +50,26 @@ func requiredEnv(key string) string {
 	val := os.Getenv(key)
 	if val == "" {
 		log.Fatalf("Required environment variable %s is not set. Check your .env file.", key)
+	}
+	return val
+}
+
+func parseDuration(key string, defaultVal time.Duration) time.Duration {
+	val := os.Getenv(key)
+	if val == "" {
+		return defaultVal
+	}
+	d, err := time.ParseDuration(val)
+	if err != nil {
+		log.Fatalf("Invalid duration for %s: %q", key, val)
+	}
+	return d
+}
+
+func optionalEnv(key, defaultVal string) string {
+	val := os.Getenv(key)
+	if val == "" {
+		return defaultVal
 	}
 	return val
 }

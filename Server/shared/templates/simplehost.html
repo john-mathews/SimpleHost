@@ -5,6 +5,9 @@
     <file-uploader></file-uploader>
 {{end}}
 {{define "content"}}
+    <div class="center mt-2" style="margin-bottom: 1em;">
+        {{if .IsAdmin}}<a href="/admin/create-user">Manage Users</a> | {{end}}<form action="/logout" method="post" style="display:inline;"><button type="submit" style="background:none;border:none;color:#0057b8;cursor:pointer;padding:0;font-size:1em;text-decoration:underline;">Logout</button></form>
+    </div>
     <h3 class="center">Files</h3>
     <div id="breadcrumbs" class="breadcrumbs center" style="margin-bottom: 1em;"></div>
     <div class="files-header center">

@@ -32,6 +32,7 @@ func setupControllerTest(t *testing.T) {
 	t.Setenv("RESEND_API_KEY", "re_test_key")
 	t.Setenv("APP_DOMAIN", "http://localhost:8080")
 	t.Setenv("FROM_EMAIL", "test@localhost")
+	t.Setenv("PUBLIC_REGISTRATION", "true")
 	config.Load()
 
 	db, err := sql.Open("sqlite", ":memory:")
@@ -43,7 +44,8 @@ func setupControllerTest(t *testing.T) {
 		id TEXT PRIMARY KEY,
 		username TEXT UNIQUE NOT NULL,
 		email TEXT UNIQUE NOT NULL,
-		password TEXT NOT NULL
+		password TEXT NOT NULL,
+		is_admin BOOLEAN DEFAULT FALSE
 	);`)
 	if err != nil {
 		t.Fatalf("failed to create users table: %v", err)
@@ -59,6 +61,19 @@ func setupControllerTest(t *testing.T) {
 	);`)
 	if err != nil {
 		t.Fatalf("failed to create password_reset_tokens table: %v", err)
+	}
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS pending_invitations (
+		id TEXT PRIMARY KEY,
+		email TEXT NOT NULL,
+		token TEXT UNIQUE NOT NULL,
+		expires_at DATETIME NOT NULL,
+		invited_by TEXT NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (invited_by) REFERENCES users(id)
+	);`)
+	if err != nil {
+		t.Fatalf("failed to create pending_invitations table: %v", err)
 	}
 
 	models.SetDB(db)
@@ -85,7 +100,7 @@ func setupControllerTest(t *testing.T) {
 // addAuthCookie generates a JWT and adds it as a cookie to the request
 func addAuthCookie(t *testing.T, r *http.Request, userID, username string) {
 	t.Helper()
-	token, err := GenerateJWT(userID, username)
+	token, err := GenerateJWT(userID, username, false)
 	if err != nil {
 		t.Fatalf("GenerateJWT failed: %v", err)
 	}
@@ -107,7 +122,7 @@ func addClaimsContext(r *http.Request, userID, username string) *http.Request {
 func TestGenerateAndValidateJWT(t *testing.T) {
 	setupControllerTest(t)
 
-	token, err := GenerateJWT("user-123", "alice")
+	token, err := GenerateJWT("user-123", "alice", false)
 	if err != nil {
 		t.Fatalf("GenerateJWT failed: %v", err)
 	}
@@ -1024,5 +1039,73 @@ func TestFolderListForMoveHandler(t *testing.T) {
 		if f["OwnerID"] != "user-1" {
 			t.Errorf("expected only user-1 folders, got owner %v", f["OwnerID"])
 		}
+	}
+}
+
+// --- Registration Gating Tests ---
+
+func TestRegisterHandler_Disabled(t *testing.T) {
+	setupControllerTest(t)
+
+	// Override to disable public registration
+	t.Setenv("PUBLIC_REGISTRATION", "false")
+	config.Load()
+
+	form := url.Values{
+		"username": {"newuser"},
+		"email":    {"new@example.com"},
+		"password": {"Password1!"},
+		"retype":   {"Password1!"},
+	}
+	req := httptest.NewRequest("POST", "/register", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rr := httptest.NewRecorder()
+
+	RegisterHandler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected status 403, got %d", rr.Code)
+	}
+}
+
+// --- Admin Middleware Tests ---
+
+func TestAdminMiddleware_NonAdmin(t *testing.T) {
+	setupControllerTest(t)
+
+	handler := AdminMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest("GET", "/admin/create-user", nil)
+	addAuthCookie(t, req, "user-1", "regularuser")
+	rr := httptest.NewRecorder()
+
+	handler(rr, req)
+
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("expected status 403 for non-admin, got %d", rr.Code)
+	}
+}
+
+func TestAdminMiddleware_Admin(t *testing.T) {
+	setupControllerTest(t)
+
+	handler := AdminMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest("GET", "/admin/create-user", nil)
+	token, err := GenerateJWT("admin-1", "adminuser", true)
+	if err != nil {
+		t.Fatalf("GenerateJWT failed: %v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: "jwt", Value: token})
+	rr := httptest.NewRecorder()
+
+	handler(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("expected status 200 for admin, got %d", rr.Code)
 	}
 }

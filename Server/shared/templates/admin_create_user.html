@@ -1,0 +1,15 @@
+{{template "base" .}}
+
+{{define "title"}}Invite User{{end}}
+{{define "content"}}
+        <h2 class="center">Invite User</h2>
+        <form action="/admin/create-user" method="post">
+            <input type="email" name="email" placeholder="Email" required>
+            <button type="submit">Send Invitation</button>
+            {{if .Error}}<div class="error">{{.Error}}</div>{{end}}
+            {{if .Message}}<div class="success">{{.Message}}</div>{{end}}
+        </form>
+        <div class="center mt-2">
+            <a href="/simplehost">Back to SimpleHost</a>
+        </div>
+{{end}}

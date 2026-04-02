@@ -20,10 +20,24 @@ func setupTestDB(t *testing.T) *sql.DB {
 		id TEXT PRIMARY KEY,
 		username TEXT UNIQUE NOT NULL,
 		email TEXT UNIQUE NOT NULL,
-		password TEXT NOT NULL
+		password TEXT NOT NULL,
+		is_admin BOOLEAN DEFAULT FALSE
 	);`)
 	if err != nil {
 		t.Fatalf("failed to create users table: %v", err)
+	}
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS pending_invitations (
+		id TEXT PRIMARY KEY,
+		email TEXT NOT NULL,
+		token TEXT UNIQUE NOT NULL,
+		expires_at DATETIME NOT NULL,
+		invited_by TEXT NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (invited_by) REFERENCES users(id)
+	);`)
+	if err != nil {
+		t.Fatalf("failed to create pending_invitations table: %v", err)
 	}
 
 	SetDB(db)

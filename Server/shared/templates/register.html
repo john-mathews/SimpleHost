@@ -4,7 +4,12 @@
 {{define "content"}}
         <h2 class="center">Create Account</h2>
         <form action="/register" method="post">
-            <input type="email" name="email" placeholder="Email" required>
+            {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+            {{if .InviteMode}}
+                <input type="email" name="email" placeholder="Email" value="{{.Email}}" readonly required>
+            {{else}}
+                <input type="email" name="email" placeholder="Email" required>
+            {{end}}
             <input type="text" name="username" placeholder="Username" required>
             <input type="password" name="password" placeholder="Password" required>
             <input type="password" name="retype" placeholder="Retype Password" required>

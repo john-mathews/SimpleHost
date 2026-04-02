@@ -11,7 +11,7 @@
             {{if .Message}}<div class="success">{{.Message}}</div>{{end}}
         </form>
         <div class="center mt-2">
-            <a href="/register">Create Account</a> | <a href="/forgot-password">Forgot Password?</a>
+            {{if .PublicRegistration}}<a href="/register">Create Account</a> | {{end}}<a href="/forgot-password">Forgot Password?</a>
         </div>
 {{end}}
 
